@@ -2,6 +2,15 @@ package domain
 
 import "time"
 
+type Task struct {
+	ID          TaskID
+	Title       string
+	Description string
+	Status      Status
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type TaskID int64
 
 type Status string
@@ -33,13 +42,4 @@ func (s Status) CanTransitionTo(next Status) bool {
 		}
 	}
 	return false
-}
-
-type Task struct {
-	ID          TaskID
-	Title       string
-	Description string
-	Status      Status
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
 }

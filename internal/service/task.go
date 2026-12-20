@@ -14,8 +14,8 @@ type TaskRepository interface {
 	Create(ctx context.Context, t *domain.Task) error
 	GetByID(ctx context.Context, id domain.TaskID) (domain.Task, error)
 	List(ctx context.Context, f domain.TaskFilter) ([]domain.Task, int, error)
-	Update(ctx context.Context, t *domain.Task) error
-	UpdateStatus(ctx context.Context, id domain.TaskID, s domain.Status) error
+	Update(ctx context.Context, id domain.TaskID, title, description *string) (domain.Task, error)
+	UpdateStatus(ctx context.Context, id domain.TaskID, from, to domain.Status) (domain.Task, error)
 	Delete(ctx context.Context, id domain.TaskID) error
 	AddComment(ctx context.Context, c *domain.Comment) error
 	ListComments(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Comment, int, error)
@@ -53,20 +53,7 @@ func (s *TaskService) List(ctx context.Context, f domain.TaskFilter) ([]domain.T
 }
 
 func (s *TaskService) Update(ctx context.Context, id domain.TaskID, title, description *string) (domain.Task, error) {
-	t, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	if title != nil {
-		t.Title = *title
-	}
-	if description != nil {
-		t.Description = *description
-	}
-	if err := s.repo.Update(ctx, &t); err != nil {
-		return domain.Task{}, err
-	}
-	return t, nil
+	return s.repo.Update(ctx, id, title, description)
 }
 
 func (s *TaskService) ChangeStatus(ctx context.Context, id domain.TaskID, next domain.Status) (domain.Task, error) {
@@ -77,10 +64,10 @@ func (s *TaskService) ChangeStatus(ctx context.Context, id domain.TaskID, next d
 	if !t.Status.CanTransitionTo(next) {
 		return domain.Task{}, &domain.ConflictError{Message: fmt.Sprintf("cannot change status from %s to %s", t.Status, next)}
 	}
-	if err := s.repo.UpdateStatus(ctx, id, next); err != nil {
+	t, err = s.repo.UpdateStatus(ctx, id, t.Status, next)
+	if err != nil {
 		return domain.Task{}, err
 	}
-	t.Status = next
 	s.events.Publish(ctx, domain.Event{Type: domain.EventTaskStatusChanged, TaskID: id, Status: next, At: time.Now()})
 	return t, nil
 }
@@ -90,9 +77,6 @@ func (s *TaskService) Delete(ctx context.Context, id domain.TaskID) error {
 }
 
 func (s *TaskService) AddComment(ctx context.Context, taskID domain.TaskID, author, body string) (domain.Comment, error) {
-	if _, err := s.repo.GetByID(ctx, taskID); err != nil {
-		return domain.Comment{}, err
-	}
 	c := domain.Comment{TaskID: taskID, Author: author, Body: body}
 	if err := s.repo.AddComment(ctx, &c); err != nil {
 		return domain.Comment{}, err

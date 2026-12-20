@@ -3,10 +3,14 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"task-tracker/internal/domain"
 )
@@ -58,13 +62,13 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request) {
-	page, err := parsePage(r)
+	q, page, err := parseListQuery(r)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	var status domain.Status
-	if v := r.URL.Query().Get("status"); v != "" {
+	if v := q.Get("status"); v != "" {
 		status = domain.Status(v)
 		if !status.Valid() {
 			h.fail(w, &domain.ValidationError{Field: "status", Message: "must be one of todo, in_progress, done"})
@@ -186,7 +190,7 @@ func (h *Handler) listComments(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	page, err := parsePage(r)
+	_, page, err := parseListQuery(r)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -213,7 +217,10 @@ func (h *Handler) deleteComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) health(w http.ResponseWriter, r *http.Request) {
-	if err := h.ping.PingContext(r.Context()); err != nil {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if err := h.ping.PingContext(ctx); err != nil {
+		h.log.Error("database ping failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "database unavailable")
 		return
 	}
@@ -224,6 +231,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	status, msg := errorStatus(err)
 	if status >= http.StatusInternalServerError {
 		h.log.Error("request failed", "error", err)
+	} else {
+		h.log.Warn("request rejected", "status", status, "error", err)
 	}
 	writeError(w, status, msg)
 }
@@ -231,8 +240,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 func decode(r *http.Request, dst any) error {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return &domain.ValidationError{Field: "body", Message: "must be valid JSON"}
+	if err := dec.Decode(dst); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return &domain.ValidationError{Field: "body", Message: "must contain a single valid JSON object"}
 	}
 	return nil
 }
@@ -245,24 +254,37 @@ func parseID(r *http.Request) (int64, error) {
 	return id, nil
 }
 
-func parsePage(r *http.Request) (domain.Page, error) {
+func parseListQuery(r *http.Request) (url.Values, domain.Page, error) {
 	p := domain.Page{Limit: 20, Offset: 0}
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, p, &domain.ValidationError{Field: "query", Message: "contains invalid URL encoding"}
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 100 {
-			return p, &domain.ValidationError{Field: "limit", Message: "must be between 1 and 100"}
+			return nil, p, &domain.ValidationError{Field: "limit", Message: "must be between 1 and 100"}
 		}
 		p.Limit = n
 	}
 	if v := q.Get("offset"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
-			return p, &domain.ValidationError{Field: "offset", Message: "must be zero or greater"}
+			return nil, p, &domain.ValidationError{Field: "offset", Message: "must be zero or greater"}
 		}
 		p.Offset = n
 	}
-	return p, nil
+	return q, p, nil
+}
+
+func validateText(field, value string, maxLength int) error {
+	if strings.ContainsRune(value, '\x00') {
+		return &domain.ValidationError{Field: field, Message: "must not contain a null character"}
+	}
+	if utf8.RuneCountInString(value) > maxLength {
+		return &domain.ValidationError{Field: field, Message: "must be at most " + strconv.Itoa(maxLength) + " characters"}
+	}
+	return nil
 }
 
 type createTaskRequest struct {
@@ -275,13 +297,10 @@ func (r createTaskRequest) Validate() error {
 	if title == "" {
 		return &domain.ValidationError{Field: "title", Message: "is required"}
 	}
-	if len(title) > 200 {
-		return &domain.ValidationError{Field: "title", Message: "must be at most 200 characters"}
+	if err := validateText("title", title, 200); err != nil {
+		return err
 	}
-	if len(r.Description) > 2000 {
-		return &domain.ValidationError{Field: "description", Message: "must be at most 2000 characters"}
-	}
-	return nil
+	return validateText("description", r.Description, 2000)
 }
 
 type updateTaskRequest struct {
@@ -298,12 +317,12 @@ func (r updateTaskRequest) Validate() error {
 		if title == "" {
 			return &domain.ValidationError{Field: "title", Message: "must not be empty"}
 		}
-		if len(title) > 200 {
-			return &domain.ValidationError{Field: "title", Message: "must be at most 200 characters"}
+		if err := validateText("title", title, 200); err != nil {
+			return err
 		}
 	}
-	if r.Description != nil && len(*r.Description) > 2000 {
-		return &domain.ValidationError{Field: "description", Message: "must be at most 2000 characters"}
+	if r.Description != nil {
+		return validateText("description", *r.Description, 2000)
 	}
 	return nil
 }
@@ -325,17 +344,15 @@ type createCommentRequest struct {
 }
 
 func (r createCommentRequest) Validate() error {
-	if strings.TrimSpace(r.Author) == "" {
+	author := strings.TrimSpace(r.Author)
+	if author == "" {
 		return &domain.ValidationError{Field: "author", Message: "is required"}
 	}
-	if len(r.Author) > 100 {
-		return &domain.ValidationError{Field: "author", Message: "must be at most 100 characters"}
+	if err := validateText("author", author, 100); err != nil {
+		return err
 	}
 	if strings.TrimSpace(r.Body) == "" {
 		return &domain.ValidationError{Field: "body", Message: "is required"}
 	}
-	if len(r.Body) > 2000 {
-		return &domain.ValidationError{Field: "body", Message: "must be at most 2000 characters"}
-	}
-	return nil
+	return validateText("body", r.Body, 2000)
 }

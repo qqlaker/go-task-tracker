@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -41,7 +42,9 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 func write(w http.ResponseWriter, status int, e envelope) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(e)
+	if err := json.NewEncoder(w).Encode(e); err != nil {
+		slog.Error("write response failed", "error", err)
+	}
 }
 
 func errorStatus(err error) (int, string) {

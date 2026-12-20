@@ -145,31 +145,33 @@ func (mr *MockTaskRepositoryMockRecorder) ListComments(ctx, taskID, p any) *gomo
 }
 
 // Update mocks base method.
-func (m *MockTaskRepository) Update(ctx context.Context, t *domain.Task) error {
+func (m *MockTaskRepository) Update(ctx context.Context, id domain.TaskID, title, description *string) (domain.Task, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Update", ctx, t)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "Update", ctx, id, title, description)
+	ret0, _ := ret[0].(domain.Task)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockTaskRepositoryMockRecorder) Update(ctx, t any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) Update(ctx, id, title, description any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockTaskRepository)(nil).Update), ctx, t)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockTaskRepository)(nil).Update), ctx, id, title, description)
 }
 
 // UpdateStatus mocks base method.
-func (m *MockTaskRepository) UpdateStatus(ctx context.Context, id domain.TaskID, s domain.Status) error {
+func (m *MockTaskRepository) UpdateStatus(ctx context.Context, id domain.TaskID, from, to domain.Status) (domain.Task, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateStatus", ctx, id, s)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "UpdateStatus", ctx, id, from, to)
+	ret0, _ := ret[0].(domain.Task)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpdateStatus indicates an expected call of UpdateStatus.
-func (mr *MockTaskRepositoryMockRecorder) UpdateStatus(ctx, id, s any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) UpdateStatus(ctx, id, from, to any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockTaskRepository)(nil).UpdateStatus), ctx, id, s)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockTaskRepository)(nil).UpdateStatus), ctx, id, from, to)
 }
 
 // MockEventPublisher is a mock of EventPublisher interface.
