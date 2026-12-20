@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -132,6 +133,34 @@ func TestGetTaskBadID(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestHistory(t *testing.T) {
+	router, svc, _ := newServer(t)
+	events := []domain.Event{{ID: 12, Type: domain.EventTaskStatusChanged, TaskID: 7, Status: domain.StatusDone}}
+	svc.EXPECT().History(gomock.Any(), domain.TaskID(7), domain.Page{Limit: 2, Offset: 2}).
+		Return(events, 3, nil)
+	w := do(router, "GET", "/api/v1/tasks/7/history?limit=2&offset=2", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{
+		"data":[{"event_id":12,"type":"task.status_changed","task_id":7,"status":"done","occurred_at":"0001-01-01T00:00:00Z"}],
+		"meta":{"total":3,"limit":2,"offset":2}
+	}`, w.Body.String())
+	svc.EXPECT().History(gomock.Any(), domain.TaskID(9), domain.Page{Limit: 20}).
+		Return(nil, 0, &domain.NotFoundError{Resource: "task", ID: 9})
+	require.Equal(t, 404, do(router, "GET", "/api/v1/tasks/9/history", "").Code)
+}
+
+func TestRequestHasDeadline(t *testing.T) {
+	router, svc, _ := newServer(t)
+	svc.EXPECT().Get(gomock.Any(), domain.TaskID(7)).DoAndReturn(func(ctx context.Context, id domain.TaskID) (domain.Task, error) {
+		_, ok := ctx.Deadline()
+		require.True(t, ok)
+		return domain.Task{}, context.DeadlineExceeded
+	})
+	w := do(router, "GET", "/api/v1/tasks/7", "")
+	require.Equal(t, http.StatusGatewayTimeout, w.Code)
+	require.JSONEq(t, `{"error":{"code":504,"message":"request timed out"}}`, w.Body.String())
+}
+
 func TestUpdateTask(t *testing.T) {
 	router, svc, _ := newServer(t)
 	svc.EXPECT().Update(gomock.Any(), domain.TaskID(1), gomock.Any(), gomock.Any()).
@@ -217,6 +246,8 @@ func TestInvalidInputRejectedBeforeService(t *testing.T) {
 		{"bad status id", "PATCH", tasks + "/x/status", `{}`},
 		{"bad comment task id", "POST", tasks + "/x/comments", `{}`},
 		{"bad comments id", "GET", tasks + "/x/comments", ""},
+		{"bad history id", "GET", tasks + "/x/history", ""},
+		{"bad history page", "GET", tasks + "/1/history?offset=-1", ""},
 		{"negative id", "DELETE", "/api/v1/comments/-1", ""},
 		{"zero limit", "GET", tasks + "?limit=0", ""},
 		{"large limit", "GET", comments + "?limit=101", ""},

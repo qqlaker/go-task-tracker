@@ -15,11 +15,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"task-tracker/internal/config"
-	"task-tracker/internal/domain"
 	"task-tracker/internal/repository/postgres"
 	"task-tracker/internal/service"
 	transport "task-tracker/internal/transport/http"
-	"task-tracker/internal/worker"
 )
 
 func main() {
@@ -50,21 +48,19 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 
-	events := make(chan domain.Event, cfg.EventBuffer)
-	publisher := worker.NewPublisher(events)
 	repo := postgres.NewTaskRepo(db)
-	svc := service.NewTaskService(repo, publisher)
+	svc := service.NewTaskService(repo)
 	handler := transport.NewHandler(svc, db, logger)
 
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return err
 	}
-	return serve(ctx, ln, transport.NewRouter(handler), events, cfg.ShutdownTimeout, logger)
+	return serve(ctx, ln, transport.NewRouter(handler), cfg.ShutdownTimeout, logger)
 }
 
-func serve(ctx context.Context, ln net.Listener, handler http.Handler, events chan domain.Event, timeout time.Duration, logger *slog.Logger) error {
-	// A stop signal starts graceful shutdown. Only a timeout cancels active requests.
+func serve(ctx context.Context, ln net.Listener, handler http.Handler, timeout time.Duration, logger *slog.Logger) error {
+	// При остановке даём активным запросам время на завершение.
 	requests, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRequests()
 	var connections sync.WaitGroup
@@ -92,8 +88,6 @@ func serve(ctx context.Context, ln net.Listener, handler http.Handler, events ch
 		return nil
 	})
 
-	g.Go(worker.NewDispatcher(events, logger).Run)
-
 	g.Go(func() error {
 		<-ctx.Done()
 		logger.Info("shutting down")
@@ -104,9 +98,8 @@ func serve(ctx context.Context, ln net.Listener, handler http.Handler, events ch
 			cancelRequests()
 			err = errors.Join(err, srv.Close())
 		}
-		// Close interrupts I/O but does not wait for handlers to return.
+		// Close закрывает соединения, но обработчики могут ещё работать.
 		connections.Wait()
-		close(events)
 		return err
 	})
 

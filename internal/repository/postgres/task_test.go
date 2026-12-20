@@ -39,8 +39,8 @@ func TestCreateAndGetTask(t *testing.T) {
 	repo, mock := newRepo(t)
 	now := time.Now().UTC()
 	task := domain.Task{Title: "Отчёт", Description: "К пятнице"}
-	mock.ExpectQuery(`INSERT INTO tasks .* VALUES \(\$1, \$2\)`).
-		WithArgs(task.Title, task.Description).
+	mock.ExpectQuery(`INSERT INTO tasks .* VALUES \(\$1, \$2\).*INSERT INTO task_outbox`).
+		WithArgs(task.Title, task.Description, "task.created").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "status", "created_at", "updated_at"}).
 			AddRow(7, "todo", now, now))
 	require.NoError(t, repo.Create(t.Context(), &task))
@@ -113,16 +113,16 @@ func TestUpdatePreservesOmittedTitleAndClearsDescription(t *testing.T) {
 
 func TestConditionalStatusUpdate(t *testing.T) {
 	repo, mock := newRepo(t)
-	const query = `UPDATE tasks SET status = \$1.*WHERE id = \$2 AND status = \$3 RETURNING`
+	const query = `UPDATE tasks SET status = \$1.*WHERE id = \$2 AND status = \$3 RETURNING .*INSERT INTO task_outbox`
 	now := time.Now()
-	mock.ExpectQuery(query).WithArgs("done", 7, "in_progress").
+	mock.ExpectQuery(query).WithArgs("done", 7, "in_progress", "task.status_changed").
 		WillReturnRows(taskRows().AddRow(7, "task", "", "done", now.Add(-time.Hour), now))
 	task, err := repo.UpdateStatus(t.Context(), 7, domain.StatusInProgress, domain.StatusDone)
 	require.NoError(t, err)
 	require.Equal(t, domain.StatusDone, task.Status)
 	require.Equal(t, now, task.UpdatedAt)
 
-	mock.ExpectQuery(query).WithArgs("todo", 7, "in_progress").WillReturnRows(taskRows())
+	mock.ExpectQuery(query).WithArgs("todo", 7, "in_progress", "task.status_changed").WillReturnRows(taskRows())
 	_, err = repo.UpdateStatus(t.Context(), 7, domain.StatusInProgress, domain.StatusTodo)
 	var conflict *domain.ConflictError
 	require.ErrorAs(t, err, &conflict)

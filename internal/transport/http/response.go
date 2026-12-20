@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -52,6 +53,8 @@ func errorStatus(err error) (int, string) {
 	var nf *domain.NotFoundError
 	var ce *domain.ConflictError
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return http.StatusGatewayTimeout, "request timed out"
 	case errors.As(err, &ve):
 		return http.StatusBadRequest, ve.Error()
 	case errors.As(err, &nf):

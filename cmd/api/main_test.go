@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"net"
@@ -10,8 +9,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-
-	"task-tracker/internal/domain"
 )
 
 func TestRunCanceledBeforeDatabasePing(t *testing.T) {
@@ -35,10 +32,9 @@ func TestServeShutdown(t *testing.T) {
 			require.NoError(t, err)
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
-			events := make(chan domain.Event)
-			var log bytes.Buffer
-			logger := slog.New(slog.NewTextHandler(&log, nil))
+			finished := make(chan struct{})
 			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer close(finished)
 				stopping := make(chan struct{})
 				srv := r.Context().Value(http.ServerContextKey).(*http.Server)
 				srv.RegisterOnShutdown(func() { close(stopping) })
@@ -47,13 +43,11 @@ func TestServeShutdown(t *testing.T) {
 				if tt.forced {
 					<-r.Context().Done()
 				}
-				// Even a handler finishing after the deadline must still be able to publish.
-				events <- domain.Event{Type: domain.EventTaskCreated, TaskID: 42}
 				w.WriteHeader(http.StatusNoContent)
 			})
 
 			done := make(chan error, 1)
-			go func() { done <- serve(ctx, ln, handler, events, tt.timeout, logger) }()
+			go func() { done <- serve(ctx, ln, handler, tt.timeout, slog.Default()) }()
 			client := http.Client{Timeout: 5 * time.Second}
 			resp, requestErr := client.Get("http://" + ln.Addr().String())
 			if resp != nil {
@@ -69,11 +63,13 @@ func TestServeShutdown(t *testing.T) {
 					require.Equal(t, http.StatusNoContent, resp.StatusCode)
 				}
 			case <-time.After(5 * time.Second):
-				t.Fatal("server or worker did not stop")
+				t.Fatal("server did not stop")
 			}
-			require.Contains(t, log.String(), "task_id=42")
-			_, open := <-events
-			require.False(t, open)
+			select {
+			case <-finished:
+			default:
+				t.Fatal("server stopped before handler returned")
+			}
 		})
 	}
 }

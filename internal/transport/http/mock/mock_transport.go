@@ -129,6 +129,22 @@ func (mr *MockTaskServiceMockRecorder) Get(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockTaskService)(nil).Get), ctx, id)
 }
 
+// History mocks base method.
+func (m *MockTaskService) History(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Event, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "History", ctx, taskID, p)
+	ret0, _ := ret[0].([]domain.Event)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// History indicates an expected call of History.
+func (mr *MockTaskServiceMockRecorder) History(ctx, taskID, p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "History", reflect.TypeOf((*MockTaskService)(nil).History), ctx, taskID, p)
+}
+
 // List mocks base method.
 func (m *MockTaskService) List(ctx context.Context, f domain.TaskFilter) ([]domain.Task, int, error) {
 	m.ctrl.T.Helper()

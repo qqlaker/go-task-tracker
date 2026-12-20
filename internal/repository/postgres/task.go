@@ -19,9 +19,16 @@ func NewTaskRepo(db *sql.DB) *TaskRepo {
 }
 
 func (r *TaskRepo) Create(ctx context.Context, t *domain.Task) error {
-	const q = `INSERT INTO tasks (title, description) VALUES ($1, $2)
-RETURNING id, status, created_at, updated_at`
-	return r.db.QueryRowContext(ctx, q, t.Title, t.Description).
+	// Если запись в очередь не пройдёт, создание задачи тоже откатится.
+	const q = `WITH created AS (
+    INSERT INTO tasks (title, description) VALUES ($1, $2)
+    RETURNING id, status, created_at, updated_at
+), queued AS (
+    INSERT INTO task_outbox (task_id, event_type, status, occurred_at)
+    SELECT id, $3, status, created_at FROM created
+)
+SELECT id, status, created_at, updated_at FROM created`
+	return r.db.QueryRowContext(ctx, q, t.Title, t.Description, domain.EventTaskCreated).
 		Scan(&t.ID, &t.Status, &t.CreatedAt, &t.UpdatedAt)
 }
 
@@ -65,11 +72,17 @@ RETURNING id, title, description, status, created_at, updated_at`
 }
 
 func (r *TaskRepo) UpdateStatus(ctx context.Context, id domain.TaskID, from, to domain.Status) (domain.Task, error) {
-	// Only apply the transition if the status checked by the service is still current.
-	const q = `UPDATE tasks SET status = $1, updated_at = now()
-WHERE id = $2 AND status = $3
-RETURNING id, title, description, status, created_at, updated_at`
-	row := r.db.QueryRowContext(ctx, q, to, id, from)
+	// Пока сервис проверял переход, другой запрос мог изменить статус.
+	const q = `WITH changed AS (
+    UPDATE tasks SET status = $1, updated_at = now()
+    WHERE id = $2 AND status = $3
+    RETURNING id, title, description, status, created_at, updated_at
+), queued AS (
+    INSERT INTO task_outbox (task_id, event_type, status, occurred_at)
+    SELECT id, $4, status, updated_at FROM changed
+)
+SELECT * FROM changed`
+	row := r.db.QueryRowContext(ctx, q, to, id, from, domain.EventTaskStatusChanged)
 	return scanTask(row, &domain.ConflictError{Message: "task changed during status update"})
 }
 
@@ -86,7 +99,7 @@ func (r *TaskRepo) AddComment(ctx context.Context, c *domain.Comment) error {
 	const q = `INSERT INTO comments (task_id, author, body) VALUES ($1, $2, $3)
 RETURNING id, created_at`
 	err := r.db.QueryRowContext(ctx, q, c.TaskID, c.Author, c.Body).Scan(&c.ID, &c.CreatedAt)
-	// The foreign key checks task existence at the time of insertion.
+	// Код 23503 означает, что для комментария нет задачи.
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
 		return &domain.NotFoundError{Resource: "task", ID: int64(c.TaskID)}
@@ -105,8 +118,8 @@ LIMIT $2 OFFSET $3`
 	})
 }
 
-// Count and page must see the same snapshot, including when the page is empty.
-func readPage[T any](ctx context.Context, db *sql.DB, countQ, listQ string, filter any,
+// Читаем total и страницу в одной транзакции, чтобы они не разошлись при обновлении.
+func readPage[T any, F string | domain.TaskID](ctx context.Context, db *sql.DB, countQ, listQ string, filter F,
 	p domain.Page, scan func(*sql.Rows, *T) error) ([]T, int, error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

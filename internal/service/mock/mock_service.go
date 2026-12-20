@@ -112,6 +112,22 @@ func (mr *MockTaskRepositoryMockRecorder) GetByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockTaskRepository)(nil).GetByID), ctx, id)
 }
 
+// History mocks base method.
+func (m *MockTaskRepository) History(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Event, int, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "History", ctx, taskID, p)
+	ret0, _ := ret[0].([]domain.Event)
+	ret1, _ := ret[1].(int)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// History indicates an expected call of History.
+func (mr *MockTaskRepositoryMockRecorder) History(ctx, taskID, p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "History", reflect.TypeOf((*MockTaskRepository)(nil).History), ctx, taskID, p)
+}
+
 // List mocks base method.
 func (m *MockTaskRepository) List(ctx context.Context, f domain.TaskFilter) ([]domain.Task, int, error) {
 	m.ctrl.T.Helper()
@@ -172,40 +188,4 @@ func (m *MockTaskRepository) UpdateStatus(ctx context.Context, id domain.TaskID,
 func (mr *MockTaskRepositoryMockRecorder) UpdateStatus(ctx, id, from, to any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockTaskRepository)(nil).UpdateStatus), ctx, id, from, to)
-}
-
-// MockEventPublisher is a mock of EventPublisher interface.
-type MockEventPublisher struct {
-	ctrl     *gomock.Controller
-	recorder *MockEventPublisherMockRecorder
-	isgomock struct{}
-}
-
-// MockEventPublisherMockRecorder is the mock recorder for MockEventPublisher.
-type MockEventPublisherMockRecorder struct {
-	mock *MockEventPublisher
-}
-
-// NewMockEventPublisher creates a new mock instance.
-func NewMockEventPublisher(ctrl *gomock.Controller) *MockEventPublisher {
-	mock := &MockEventPublisher{ctrl: ctrl}
-	mock.recorder = &MockEventPublisherMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockEventPublisher) EXPECT() *MockEventPublisherMockRecorder {
-	return m.recorder
-}
-
-// Publish mocks base method.
-func (m *MockEventPublisher) Publish(ctx context.Context, e domain.Event) {
-	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "Publish", ctx, e)
-}
-
-// Publish indicates an expected call of Publish.
-func (mr *MockEventPublisherMockRecorder) Publish(ctx, e any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Publish", reflect.TypeOf((*MockEventPublisher)(nil).Publish), ctx, e)
 }

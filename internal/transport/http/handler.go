@@ -23,6 +23,7 @@ type TaskService interface {
 	List(ctx context.Context, f domain.TaskFilter) ([]domain.Task, int, error)
 	Update(ctx context.Context, id domain.TaskID, title, description *string) (domain.Task, error)
 	ChangeStatus(ctx context.Context, id domain.TaskID, next domain.Status) (domain.Task, error)
+	History(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Event, int, error)
 	Delete(ctx context.Context, id domain.TaskID) error
 	AddComment(ctx context.Context, taskID domain.TaskID, author, body string) (domain.Comment, error)
 	ListComments(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Comment, int, error)
@@ -146,6 +147,25 @@ func (h *Handler) changeStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeData(w, http.StatusOK, toTaskResponse(task))
+}
+
+func (h *Handler) history(w http.ResponseWriter, r *http.Request) {
+	id, err := parseID(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	_, page, err := parseListQuery(r)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	events, total, err := h.svc.History(r.Context(), domain.TaskID(id), page)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeList(w, events, meta{Total: total, Limit: page.Limit, Offset: page.Offset})
 }
 
 func (h *Handler) deleteTask(w http.ResponseWriter, r *http.Request) {

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"task-tracker/internal/domain"
 )
@@ -16,23 +15,19 @@ type TaskRepository interface {
 	List(ctx context.Context, f domain.TaskFilter) ([]domain.Task, int, error)
 	Update(ctx context.Context, id domain.TaskID, title, description *string) (domain.Task, error)
 	UpdateStatus(ctx context.Context, id domain.TaskID, from, to domain.Status) (domain.Task, error)
+	History(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Event, int, error)
 	Delete(ctx context.Context, id domain.TaskID) error
 	AddComment(ctx context.Context, c *domain.Comment) error
 	ListComments(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Comment, int, error)
 	DeleteComment(ctx context.Context, id domain.CommentID) error
 }
 
-type EventPublisher interface {
-	Publish(ctx context.Context, e domain.Event)
-}
-
 type TaskService struct {
-	repo   TaskRepository
-	events EventPublisher
+	repo TaskRepository
 }
 
-func NewTaskService(repo TaskRepository, events EventPublisher) *TaskService {
-	return &TaskService{repo: repo, events: events}
+func NewTaskService(repo TaskRepository) *TaskService {
+	return &TaskService{repo: repo}
 }
 
 func (s *TaskService) Create(ctx context.Context, title, description string) (domain.Task, error) {
@@ -40,7 +35,6 @@ func (s *TaskService) Create(ctx context.Context, title, description string) (do
 	if err := s.repo.Create(ctx, &t); err != nil {
 		return domain.Task{}, err
 	}
-	s.events.Publish(ctx, domain.Event{Type: domain.EventTaskCreated, TaskID: t.ID, Status: t.Status, At: time.Now()})
 	return t, nil
 }
 
@@ -64,12 +58,14 @@ func (s *TaskService) ChangeStatus(ctx context.Context, id domain.TaskID, next d
 	if !t.Status.CanTransitionTo(next) {
 		return domain.Task{}, &domain.ConflictError{Message: fmt.Sprintf("cannot change status from %s to %s", t.Status, next)}
 	}
-	t, err = s.repo.UpdateStatus(ctx, id, t.Status, next)
-	if err != nil {
-		return domain.Task{}, err
+	return s.repo.UpdateStatus(ctx, id, t.Status, next)
+}
+
+func (s *TaskService) History(ctx context.Context, taskID domain.TaskID, p domain.Page) ([]domain.Event, int, error) {
+	if _, err := s.repo.GetByID(ctx, taskID); err != nil {
+		return nil, 0, err
 	}
-	s.events.Publish(ctx, domain.Event{Type: domain.EventTaskStatusChanged, TaskID: id, Status: next, At: time.Now()})
-	return t, nil
+	return s.repo.History(ctx, taskID, p)
 }
 
 func (s *TaskService) Delete(ctx context.Context, id domain.TaskID) error {

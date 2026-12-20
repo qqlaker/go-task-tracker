@@ -17,3 +17,22 @@ CREATE TABLE IF NOT EXISTS comments (
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_comments_task_id ON comments(task_id);
+
+-- Задачу могут удалить, пока её событие ещё в очереди. Поэтому здесь нет внешнего ключа на tasks.
+CREATE TABLE IF NOT EXISTS task_outbox (
+    event_id    BIGSERIAL PRIMARY KEY,
+    task_id     BIGINT NOT NULL,
+    event_type  TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_history (
+    event_id    BIGINT PRIMARY KEY,
+    task_id     BIGINT NOT NULL,
+    event_type  TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_history_task ON task_history(task_id, event_id);

@@ -1,10 +1,12 @@
 package http
 
 import (
+	"context"
 	"net/http"
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 func NewRouter(h *Handler) http.Handler {
@@ -24,7 +26,7 @@ func NewRouter(h *Handler) http.Handler {
 			}
 		}
 		slices.Sort(allowed)
-		// ServeMux's default 405 response is plain text.
+		// Без этого обработчика ServeMux вернёт ошибку 405 обычным текстом.
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Allow", strings.Join(allowed, ", "))
 			routeError(w, r, http.StatusMethodNotAllowed, "method not allowed")
@@ -33,6 +35,7 @@ func NewRouter(h *Handler) http.Handler {
 	register("/api/v1/tasks", methods{"GET": h.listTasks, "POST": h.createTask})
 	register("/api/v1/tasks/{id}", methods{"GET": h.getTask, "PATCH": h.updateTask, "DELETE": h.deleteTask})
 	register("/api/v1/tasks/{id}/status", methods{"PATCH": h.changeStatus})
+	register("/api/v1/tasks/{id}/history", methods{"GET": h.history})
 	register("/api/v1/tasks/{id}/comments", methods{"GET": h.listComments, "POST": h.addComment})
 	register("/api/v1/comments/{id}", methods{"DELETE": h.deleteComment})
 	register("/healthz", methods{"GET": h.health})
@@ -41,11 +44,13 @@ func NewRouter(h *Handler) http.Handler {
 	}
 	mux.HandleFunc("/", notFound)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Avoid ServeMux's HTML redirects for paths containing //, /./ or /../.
+		// Для путей с двойным слешем ServeMux по умолчанию делает редирект.
 		if p := r.URL.EscapedPath(); path.Clean(p) != p {
 			notFound(w, r)
 			return
 		}
-		mux.ServeHTTP(w, r)
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		mux.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
